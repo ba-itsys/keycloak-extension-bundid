@@ -16,6 +16,9 @@
 
 package de.ba.oiam.keycloak.bundid;
 
+import java.util.Arrays;
+import java.util.Optional;
+
 public enum AuthnLevel {
     STORK4(4, "STORK-QAA-Level-4"),
     STORK3(3, "STORK-QAA-Level-3"),
@@ -47,6 +50,24 @@ public enum AuthnLevel {
             case "HOCH" -> AuthnLevel.STORK4;
             default -> null;
         };
+    }
+
+    /**
+     * Looks up the level for an exact STORK level name such as {@code STORK-QAA-Level-3}.
+     *
+     * @return the matching level, or empty if the value names no known STORK level
+     */
+    public static Optional<AuthnLevel> fromFullname(String fullname) {
+        return Arrays.stream(values())
+                .filter(level -> level.fullname.equals(fullname))
+                .findFirst();
+    }
+
+    /**
+     * @return whether this level is at least the required level
+     */
+    public boolean satisfies(AuthnLevel required) {
+        return level >= required.level;
     }
 
     public static AuthnLevel fromLoA(int loa) {

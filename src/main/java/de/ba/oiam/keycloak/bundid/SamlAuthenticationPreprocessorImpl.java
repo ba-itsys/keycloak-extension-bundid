@@ -23,9 +23,15 @@ import de.ba.oiam.keycloak.bundid.extension.model.AuthnMethods;
 import de.ba.oiam.keycloak.bundid.extension.model.DisplayInformation;
 import de.ba.oiam.keycloak.bundid.extension.model.DisplayInformationValue;
 import de.ba.oiam.keycloak.bundid.extension.model.DisplayInformationVersion;
+import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.PathSegment;
+import jakarta.ws.rs.core.Response;
+import java.net.URI;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
@@ -38,9 +44,18 @@ import org.keycloak.broker.provider.IdentityProviderMapper;
 import org.keycloak.dom.saml.v2.protocol.AuthnContextComparisonType;
 import org.keycloak.dom.saml.v2.protocol.AuthnRequestType;
 import org.keycloak.dom.saml.v2.protocol.RequestedAuthnContextType;
+import org.keycloak.dom.saml.v2.protocol.StatusCodeType;
+import org.keycloak.dom.saml.v2.protocol.StatusResponseType;
+import org.keycloak.dom.saml.v2.protocol.StatusType;
+import org.keycloak.events.Details;
+import org.keycloak.events.Errors;
+import org.keycloak.events.EventBuilder;
+import org.keycloak.events.EventType;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
 import org.keycloak.protocol.saml.preprocessor.SamlAuthenticationPreprocessor;
+import org.keycloak.services.ErrorPage;
+import org.keycloak.services.messages.Messages;
 import org.keycloak.sessions.AuthenticationSessionModel;
 import org.keycloak.utils.KeycloakSessionUtil;
 import org.keycloak.utils.StringUtil;
@@ -49,12 +64,15 @@ import org.keycloak.utils.StringUtil;
 public class SamlAuthenticationPreprocessorImpl implements SamlAuthenticationPreprocessor {
     // TODO: Hack to get idp name, should be provided instead...
     private static final Pattern IDP_NAME_PATTERN = Pattern.compile(".*/broker/(.+)/endpoint.*");
+    private static final String BROKER_PATH_SEGMENT = "broker";
+    private static final String ENDPOINT_PATH_SEGMENT = "endpoint";
     private static final String ACTIVE_FOR_IDP_PROPERTY = "activeForIdp";
     private static final String ONLINE_SERVICE_ID = "onlineServiceId";
     private static final String ORGANIZATION_DISPLAY_NAME = "organizationDisplayName";
     private static final String MINIMUM_STORK_LEVEL = "minimumStorkLevel";
     private static final String ENABLED_AUTHN_METHODS = "enabledAuthnMethods";
     private static final String DISABLED_AUTHN_METHODS = "disabledAuthnMethods";
+    private static final URI SUCCESS_STATUS = URI.create("urn:oasis:names:tc:SAML:2.0:status:Success");
 
     public static final String ID = "bundid-protocol";
     private static final Logger LOG = Logger.getLogger(SamlAuthenticationPreprocessorImpl.class);
@@ -126,7 +144,7 @@ public class SamlAuthenticationPreprocessorImpl implements SamlAuthenticationPre
             return authnRequest;
         }
 
-        AuthnLevel authnLevel = getAuthnLevel(authSession);
+        AuthnLevel authnLevel = getAuthnLevel(KeycloakSessionUtil.getKeycloakSession(), authSession);
 
         if (authnLevel != null) {
             RequestedAuthnContextType requestedAuthnContext = new RequestedAuthnContextType();
@@ -152,8 +170,98 @@ public class SamlAuthenticationPreprocessorImpl implements SamlAuthenticationPre
         return SamlAuthenticationPreprocessor.super.beforeSendingLoginRequest(authnRequest, authSession);
     }
 
-    private AuthnLevel getAuthnLevel(AuthenticationSessionModel authSession) {
-        AcrStore acrStore = new AcrStore(KeycloakSessionUtil.getKeycloakSession(), authSession);
+    /**
+     * Checks successful BundID login responses against the level requested in
+     * {@link #beforeSendingLoginRequest}. Error responses pass through for Keycloak to handle.
+     *
+     * <p>A response without a known STORK level is rejected as well. {@link ReachedAuthnLevel} describes where the
+     * response states the level.
+     *
+     * <p>The requested level is derived again from the same authentication session and configuration. It matches the
+     * {@code RequestedAuthnContext} that was sent, as long as no {@link SamlAuthnRequestUpdater} changes it.
+     *
+     * <p>The identity provider alias is read from the decoded path segments of {@code .../broker/<alias>/endpoint}.
+     * Keycloak routes the request by the same segments. {@link PathSegment#getPath()} excludes matrix parameters. If the path does not have
+     * that form, the identity provider cannot be identified, so this BundID-specific check is skipped.
+     */
+    @Override
+    public StatusResponseType beforeProcessingLoginResponse(
+            StatusResponseType statusResponse, AuthenticationSessionModel authSession) {
+        if (!isSuccessfulResponse(statusResponse)) {
+            return statusResponse;
+        }
+        KeycloakSession session = KeycloakSessionUtil.getKeycloakSession();
+        Optional<String> routedAlias =
+                brokerAliasFromPathSegments(session.getContext().getUri().getPathSegments());
+        if (routedAlias.isEmpty()) {
+            LOG.warnf(
+                    "Cannot find the identity provider alias in broker path '%s'. Skipping the BundID level check.",
+                    session.getContext().getUri().getPath());
+            return statusResponse;
+        }
+        if (!isActiveFor(routedAlias.get())) {
+            return statusResponse;
+        }
+        String providerAlias = routedAlias.get();
+
+        AuthnLevel requestedLevel = getAuthnLevel(session, authSession);
+        Optional<AuthnLevel> reachedLevel = ReachedAuthnLevel.of(statusResponse);
+        if (reachedLevel.filter(reached -> reached.satisfies(requestedLevel)).isPresent()) {
+            return statusResponse;
+        }
+
+        String reason = reachedLevel
+                .map(reached -> "BundID reached level '%s', but '%s' was requested"
+                        .formatted(reached.getFullname(), requestedLevel.getFullname()))
+                .orElseGet(() ->
+                        "BundID response states no known AuthnContextClassRef level (values: %s), but '%s' was requested"
+                                .formatted(ReachedAuthnLevel.classRefs(statusResponse), requestedLevel.getFullname()));
+        LOG.warnf(
+                "Rejecting BundID login response in realm '%s' (IdP '%s'): %s",
+                authSession.getRealm().getName(), providerAlias, reason);
+        new EventBuilder(authSession.getRealm(), session, session.getContext().getConnection())
+                .event(EventType.IDENTITY_PROVIDER_LOGIN)
+                .client(authSession.getClient())
+                .detail(Details.IDENTITY_PROVIDER, providerAlias)
+                .detail(Details.REASON, reason)
+                .error(Errors.IDENTITY_PROVIDER_LOGIN_FAILURE);
+        throw new WebApplicationException(ErrorPage.error(
+                session, authSession, Response.Status.FORBIDDEN, Messages.INSUFFICIENT_LEVEL_OF_AUTHENTICATION));
+    }
+
+    private static boolean isSuccessfulResponse(StatusResponseType statusResponse) {
+        return Optional.ofNullable(statusResponse.getStatus())
+                .map(StatusType::getStatusCode)
+                .map(StatusCodeType::getValue)
+                .filter(SUCCESS_STATUS::equals)
+                .isPresent();
+    }
+
+    /**
+     * @return the segment following {@code broker} if the segment after it is {@code endpoint}
+     */
+    private static Optional<String> brokerAliasFromPathSegments(List<PathSegment> segments) {
+        for (int i = 0; i + 2 < segments.size(); i++) {
+            if (BROKER_PATH_SEGMENT.equals(segments.get(i).getPath())
+                    && ENDPOINT_PATH_SEGMENT.equals(segments.get(i + 2).getPath())) {
+                return Optional.of(segments.get(i + 1).getPath());
+            }
+        }
+        return Optional.empty();
+    }
+
+    private boolean isActiveFor(String idpAlias) {
+        if (!activeForIdp.equalsIgnoreCase(idpAlias)) {
+            LOG.tracef(
+                    "BundID preprocessor only runs for IDP with name '%s'. Got '%s'. Skipping...",
+                    activeForIdp, idpAlias);
+            return false;
+        }
+        return true;
+    }
+
+    private AuthnLevel getAuthnLevel(KeycloakSession session, AuthenticationSessionModel authSession) {
+        AcrStore acrStore = new AcrStore(session, authSession);
         int loa = acrStore.getRequestedLevelOfAuthentication(null);
 
         if (minimumStorkLevel != null) {

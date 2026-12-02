@@ -86,8 +86,29 @@ Darüber werden alle vom `saml-bundid-session-attribute-idp-mapper` in die Sessi
 Gesteuert wird dies über das angeforderte `Level of Authentication (LoA)`, wobei hier die Werte 1 bis 4 zulässig sind.
 Die Anforderung von LoA erfolgt über die Keycloak Step-Up-Authentication. Weitere Infos sind der Keycloak-Dokumentation zu entnehmen.
 
-Zusätzlich ist es möglich, konfigurativ ein absolut minimales vertrauensniveau zu setzen. D.h. selbst wenn Keycloak ein niedrigeres LoA fordert, wird dann dieses Niveau an BundID übergeben.
+Zusätzlich lässt sich in der Konfiguration ein Mindestniveau festlegen. Dann übergibt die Extension dieses Niveau an BundID, auch wenn Keycloak ein niedrigeres LoA fordert.
 Gesteuert wird dies über den Parameter `KC_SPI_SAML_AUTHENTICATION_PREPROCESSOR_BUNDID_PROTOCOL_MINIMUM_STORK_LEVEL`. 
+
+### Prüfung des erreichten Vertrauensniveaus
+
+Bei einer erfolgreichen SAML-Response prüft die Extension, ob BundID das angeforderte Vertrauensniveau erreicht hat.
+Dazu wertet sie die `AuthnContextClassRef`-Werte der `AuthnStatement`s in der ersten Assertion aus:
+
+	<saml2:AuthnStatement AuthnInstant="...">
+		<saml2:AuthnContext>
+			<saml2:AuthnContextClassRef>STORK-QAA-Level-3</saml2:AuthnContextClassRef>
+		</saml2:AuthnContext>
+	</saml2:AuthnStatement>
+
+Der Login wird abgebrochen, wenn das gemeldete Niveau unter dem angeforderten Niveau liegt (einschließlich des
+konfigurierten Mindestniveaus) oder kein bekanntes STORK-Niveau in der ersten Assertion vorkommt.
+
+Die LoA-Prüfung erfolgt nur bei einer erfolgreichen SAML-Response (`StatusCode` `Success`). Fehler-Responses, etwa wenn
+der Nutzer den Vorgang bei BundID abbricht, werden unverändert an Keycloak weitergegeben, damit Keycloak den Fehler
+verarbeiten kann.
+
+Keycloak zeigt bei einer zu niedrigen oder unbekannten LoA eine Fehlerseite (HTTP 403) mit dem Message-Key
+`insufficientLevelOfAuthentication` an und schreibt ein `IDENTITY_PROVIDER_LOGIN_ERROR`-Event mit dem Grund im Detail `reason`.
 
 ### Übergabe weiterer Pflichtattribute
 
