@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.9.3](https://github.com/ba-itsys/keycloak-extension-bundid/compare/v2.9.2...v2.9.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* check received authn-level against requested one ([788e6fa](https://github.com/ba-itsys/keycloak-extension-bundid/commit/788e6faccf17268852d2220f27723f8c8852705b))
+
+
+### Dependencies
+
+* **deps-dev:** bump com.diffplug.spotless:spotless-maven-plugin ([084ee9e](https://github.com/ba-itsys/keycloak-extension-bundid/commit/084ee9e6c94e9f94f3c5312188f9be259ce290df))
+* **deps-dev:** bump org.mockito:mockito-core from 5.24.0 to 5.25.0 ([3b1c3ec](https://github.com/ba-itsys/keycloak-extension-bundid/commit/3b1c3ecab0598fff56e826604917b1a767e14e4d))
+
 ## [2.9.2](https://github.com/ba-itsys/keycloak-extension-bundid/compare/v2.9.1...v2.9.2) (2026-11-09)
 
 
