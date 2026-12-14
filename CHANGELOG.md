@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.9.4](https://github.com/ba-itsys/keycloak-extension-bundid/compare/v2.9.3...v2.9.4) (2026-12-14)
+
+
+### Dependencies
+
+* **deps:** bump jakarta.xml.bind:jakarta.xml.bind-api ([5c09ca6](https://github.com/ba-itsys/keycloak-extension-bundid/commit/5c09ca60cef436fe0661f7b6388bc2920f4ca8b6))
+* **deps:** bump org.glassfish.jaxb:jaxb-runtime from 4.0.9 to 4.0.10 ([acb09ad](https://github.com/ba-itsys/keycloak-extension-bundid/commit/acb09ad90f68bff1c9abf6e4b605898526e5eacb))
+
 ## [2.9.3](https://github.com/ba-itsys/keycloak-extension-bundid/compare/v2.9.2...v2.9.3) (2026-12-03)
 
 
