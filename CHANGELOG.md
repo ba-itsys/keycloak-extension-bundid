@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.10.0](https://github.com/ba-itsys/keycloak-extension-bundid/compare/v2.9.4...v2.10.0) (2026-12-21)
+
+
+### Features
+
+* Upgrade to Keycloak 26.8.4 ([5d6d121](https://github.com/ba-itsys/keycloak-extension-bundid/commit/5d6d121782af9eddf5be2cd6007ee66fb0da57d9))
+
 ## [2.9.4](https://github.com/ba-itsys/keycloak-extension-bundid/compare/v2.9.3...v2.9.4) (2026-12-14)
 
 
