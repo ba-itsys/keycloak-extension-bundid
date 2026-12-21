@@ -99,6 +99,11 @@ public class RetrievalTimestampAttributeMapperTest {
         public void setAuthenticatedUser(UserModel user) {}
 
         @Override
+        public void resetAuthentication() {
+            userSessionNotes.clear();
+        }
+
+        @Override
         public Set<String> getRequiredActions() {
             return null;
         }
