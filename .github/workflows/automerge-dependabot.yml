@@ -38,7 +38,7 @@ jobs:
 
       - name: Enable auto-merge for Dependabot PRs
         if: |
-          steps.dependabot-metadata.outputs.package-ecosystem != 'docker'
+          steps.metadata.outputs.package-ecosystem != 'docker'
           && (steps.metadata.outputs.update-type == 'version-update:semver-minor'
                 || steps.metadata.outputs.update-type == 'version-update:semver-patch')
         run: |
