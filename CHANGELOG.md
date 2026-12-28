@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.10.1](https://github.com/ba-itsys/keycloak-extension-bundid/compare/v2.10.0...v2.10.1) (2026-12-28)
+
+
+### Dependencies
+
+* **deps:** bump org.apache.maven.plugins:maven-source-plugin ([1f224e0](https://github.com/ba-itsys/keycloak-extension-bundid/commit/1f224e0be7c2dec1f628d924c94158fa8ee2e9ff))
+
 ## [2.10.0](https://github.com/ba-itsys/keycloak-extension-bundid/compare/v2.9.4...v2.10.0) (2026-12-21)
 
 
